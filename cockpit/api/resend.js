@@ -19,11 +19,11 @@ Viszontlátásra:
 a(z) {egyseg} csapata`,
   },
   rename: {
-    subject: '{egyseg} · Az ajándékutalványod — frissített névvel',
+    subject: '{egyseg} · Az ajándékutalványod — frissített adatokkal',
     body:
 `Kedves {nev}!
 
-Az ajándékutalványodon szereplő nevet javítottuk — a frissített utalványt PDF-ben mellékeltük. A kód, az érték és az érvényesség nem változott.
+Az ajándékutalványodon szereplő adatokat (nevet, üzenetet) frissítettük — a frissített utalványt PDF-ben mellékeltük. A kód, az érték és az érvényesség nem változott.
 
 Foglalj asztalt, hozd magaddal ezt a levelet, a többiről pedig mi gondoskodunk.
 

@@ -244,10 +244,21 @@ class PGV_REST {
 			);
 		}
 
+		// Az üdvözlő üzenet (2.3.0+): csak akkor van a jegyben, ha a kasszán módosították.
+		$new_msg = null;
+		if ( array_key_exists( 'msg', $t ) ) {
+			$new_msg = self::clean_message( (string) $t['msg'] );
+			$cur_msg = self::norm_message( (string) $v['message'] );
+			$old_msg = self::norm_message( (string) ( $t['old_msg'] ?? '' ) );
+			if ( $cur_msg !== $old_msg && $cur_msg !== $new_msg ) {
+				return $base + array( 'error' => __( 'Az üzenet időközben megváltozott a boltban. Nyisd meg újra az adatlapot, és próbáld újra.', 'pomodoro-gift-vouchers' ) );
+			}
+		}
+
 		$actor = 'kassza: ' . (string) $t['by'];
 		$actor = function_exists( 'mb_substr' ) ? mb_substr( $actor, 0, 190 ) : substr( $actor, 0, 190 );
 		$push0 = time();
-		$r     = PGV_Vouchers::change_recipient( (int) $v['id'], $new, $actor, array( 'nonce' => (string) $t['nonce'] ) );
+		$r     = PGV_Vouchers::change_recipient( (int) $v['id'], $new, $actor, array( 'nonce' => (string) $t['nonce'] ), $new_msg );
 		if ( is_wp_error( $r ) ) {
 			return $base + array( 'error' => $r->get_error_message() );
 		}
@@ -261,6 +272,9 @@ class PGV_REST {
 			'ok'        => true,
 			'old'       => $r['old'],
 			'name'      => $new,
+			'message'   => null !== $new_msg,
+			'msg_changed' => ! empty( $r['msg_changed'] ),
+			'name_changed' => ! empty( $r['name_changed'] ),
 			'unchanged' => ! empty( $r['unchanged'] ),
 			'order'     => $r['order'],
 			'order_ref' => ! empty( $v['order_id'] ) ? (string) $v['order_id'] : '',
@@ -277,6 +291,18 @@ class PGV_REST {
 		return function_exists( 'mb_substr' ) ? mb_substr( $s, 0, 120 ) : substr( $s, 0, 120 );
 	}
 
+	/** Üzenet tisztítása: több soros, vezérlőkarakter nélkül, legfeljebb 500 karakter (mint a termékoldalon). */
+	private static function clean_message( $s ) {
+		$s = sanitize_textarea_field( $s );
+		$s = self::norm_message( $s );
+		return function_exists( 'mb_substr' ) ? mb_substr( $s, 0, 500 ) : substr( $s, 0, 500 );
+	}
+
+	/** Összehasonlításhoz: egységes sorvég, a végekről levágott üres hely. */
+	private static function norm_message( $s ) {
+		return trim( str_replace( array( "\r\n", "\r" ), "\n", (string) $s ) );
+	}
+
 	/**
 	 * A vezérlőpult által aláírt jegy ellenőrzése.
 	 *
@@ -284,7 +310,7 @@ class PGV_REST {
 	 */
 	public static function verify_ticket( $p, $sig_secret, $sig_licence, $op = 'recipient' ) {
 		$bad = new WP_Error( 'pgv_bad_ticket', __( 'Érvénytelen vagy sérült hivatkozás. Indítsd újra a módosítást a kasszás felületen.', 'pomodoro-gift-vouchers' ) );
-		if ( '' === $p || strlen( $p ) > 4000 || ! preg_match( '/^[A-Za-z0-9_-]+$/', $p ) ) {
+		if ( '' === $p || strlen( $p ) > 8000 || ! preg_match( '/^[A-Za-z0-9_-]+$/', $p ) ) {
 			return $bad;
 		}
 
@@ -360,9 +386,14 @@ class PGV_REST {
 			}
 		} elseif ( $ok ) {
 			if ( ! empty( $r['unchanged'] ) ) {
-				$lines[] = __( 'A név már így szerepelt — nem kellett módosítani.', 'pomodoro-gift-vouchers' );
+				$lines[] = __( 'Az adatok már így szerepeltek — nem kellett módosítani.', 'pomodoro-gift-vouchers' );
 			} else {
-				$lines[] = sprintf( __( 'Új név: %s', 'pomodoro-gift-vouchers' ), $r['name'] );
+				if ( ! isset( $r['name_changed'] ) || ! empty( $r['name_changed'] ) ) {
+					$lines[] = sprintf( __( 'Új név: %s', 'pomodoro-gift-vouchers' ), $r['name'] );
+				}
+				if ( ! empty( $r['msg_changed'] ) ) {
+					$lines[] = __( 'Az üzenet módosítva.', 'pomodoro-gift-vouchers' );
+				}
 				$lines[] = 'no_order' === $order
 					? __( 'WooCommerce: ehhez az utalványhoz nincs rendelés (importált tétel).', 'pomodoro-gift-vouchers' )
 					: __( 'WooCommerce-rendelés frissítve (+ rendelés-jegyzet).', 'pomodoro-gift-vouchers' );
@@ -385,6 +416,7 @@ class PGV_REST {
 			'nonce'  => isset( $r['nonce'] ) ? (string) $r['nonce'] : '',
 			'serial' => isset( $r['serial'] ) ? (string) $r['serial'] : '',
 			'name'   => isset( $r['name'] ) ? (string) $r['name'] : '',
+			'message' => ! empty( $r['message'] ), // 2.3.0+: az üzenet módosítását is ismeri
 			'order'  => $order,
 			'pdf'    => ! empty( $r['pdf'] ),
 			'pushed' => $r['pushed'] ?? null,

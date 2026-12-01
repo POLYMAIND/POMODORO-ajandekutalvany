@@ -59,24 +59,27 @@ A vásárlás/lejárat/kassza listákból megnyíló mini adatlapon:
 
 Mindkettő csak bejelentkezve, és csak arra az egységre, amit a felhasználó láthat.
 
-### Megajándékozott módosítása
+### Szerkesztés (megajándékozott neve + üzenet)
 
-Az adatlapon a **Megajándékozott módosítása** átírja a nevet, újragenerálja a PDF-et,
-és utána felajánlja az újraküldést a megajándékozottnak (`/api/resend`, `reason: 'rename'`
-— külön levélszöveg: „a nevet javítottuk”). A név a **WooCommerce-rendelésben is**
-átíródik, azonnal — várólista nélkül.
+Az adatlapon a **Szerkesztés** a megajándékozott nevét és az **üdvözlő üzenetet** írja át
+(egyszerre vagy külön), újragenerálja a PDF-et, és utána felajánlja az újraküldést a
+megajándékozottnak (`/api/resend`, `reason: 'rename'` — külön levélszöveg: „az adatokat
+frissítettük”). A változás a **WooCommerce-rendelésben is** átíródik, azonnal — várólista
+nélkül. Az üzenet módosításához a bolti bővítmény **2.3.0+** kell; régebbinél az adatlap
+ezt megmondja (a név ilyenkor is átíródik).
 
 Hogyan, ha a vezérlőpult szervere nem éri el a boltot? A tárhely bot-védelme a szerver
 bejövő kérését elfogja, a kolléga **böngészőjét** viszont kiszolgálja. Ezért:
 
-1. `POST /api/recipient {unit, serial, name}` — a vezérlőpult **aláírt, egyszer
+1. `POST /api/recipient {unit, serial, name, message?}` — a vezérlőpult **aláírt, egyszer
    használható, 15 percig érvényes jegyet** ad (HMAC az `INGEST_SECRET`-tel és/vagy a
    `VOUCHER_LICENCE_SHA256`-tal — a bolt azt ellenőrzi, amelyik nála be van állítva).
 2. A böngésző egy kis ablakban megnyitja a bolt `?rest_route=/pgv/v1/recipient-change`
    címét (bővítmény **2.1.0+**). A bolt egyetlen kérésen belül: átírja a rendelés-tételt
-   (`_pgv_recipient` + a látható „Megajándékozott” sor; több utalványos tételnél
-   sorszámra szóló külön sor) és rendelés-jegyzetet ír → átírja az utalványt → audit
-   (`recipient_changed`) → felküldi ide az **újragenerált PDF-fel** és a `change`
+   (`_pgv_recipient` + a látható „Megajándékozott” sor, ill. `_pgv_message`; több
+   utalványos tételnél sorszámra szóló külön sor / `_pgv_message_by_serial`) és
+   rendelés-jegyzetet ír → átírja az utalványt → audit (`recipient_changed`,
+   `message_changed`) → felküldi ide az **újragenerált PDF-fel** és a `change`
    mezővel. Ha a rendelés mentése nem sikerül, semmi nem változik.
 3. Az ingest naplóz (`pgv_voucher_log`, `recipient_change`: ki, mikor, régi → új név,
    WooCommerce-szinkron, PDF), és lezárja a függő műveletet. Az adatlap közben
@@ -88,7 +91,7 @@ Ha a felküldés épp elakad, a bolt óránként újrapróbálja; a művelet akk
 amikor az új név megérkezik. A WP adminban szerkesztett név is bekerül a naplóba
 („Bolt (WP admin): …”). A csak a vezérlőpulton létező (CSV-ből importált) utalványnál
 nincs bolt és rendelés: ott a vezérlőpult maga írja át a nevet, és a nyomtatható
-példány már azt mutatja. Az adatlap alján a **Névmódosítások** lista mutatja az eddigi
+példány már azt mutatja. Az adatlap alján a **Szerkesztések** lista mutatja az eddigi
 változásokat.
 
 ### Érvényesség meghosszabbítása
@@ -133,6 +136,9 @@ Az **export** egységre, **státuszra** és időszakra (vásárlás dátuma) sz�
 státusz bekerül a fájlnévbe is (`casa-redeemed-utalvanyok-2026-08-27.csv`), hogy a
 letöltött fájlokat meg lehessen különböztetni. A **Vásárlások** lista tetején
 ugyanez a státusz-szűrő elérhető, a szűrt darabszámmal és összeggel.
+Mellette **kereső**: név (vásárló, ajándékozó, megajándékozott), sorszám, belső sorszám,
+e-mail, telefon, cím vagy egység — ékezet- és kisbetű-függetlenül, több szóval is
+(„krisztina szikszai”); a telefonszám szóközzel/kötőjellel is megtalálható.
 
 Az import **CSV** és **Excel (.xlsx / .xlsm)** fájlt is fogad. Az Excelnél a fájl
 első munkalapját olvassuk (a munkafüzet szerinti elsőt, nem a ZIP sorrendjét); a

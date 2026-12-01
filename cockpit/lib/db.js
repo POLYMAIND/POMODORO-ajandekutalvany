@@ -338,10 +338,14 @@ async function renameVoucher(unit, oldSerial, newSerial) {
 // A megajándékozott nevének közvetlen átírása — CSAK a bolt nélküli (a
 // vezérlőpultba CSV-ből importált) utalványnál. Boltból jött utalványnál a név a
 // boltban változik, és a felküldés hozza ide (lásd api/recipient.js).
-async function setRecipientName(unit, serial, name) {
+// A megajándékozott neve és (ha nem undefined) az üzenet — csak bolt nélküli utalványnál.
+async function setRecipientName(unit, serial, name, message) {
   const sql = db();
-  const rows = await sql`UPDATE pgv_vouchers SET recipient_name = ${String(name)}, updated_at = ${nowLocal(sql)}
-    WHERE lower(unit) = lower(${String(unit)}) AND serial = ${String(serial)} RETURNING *`;
+  const rows = message === undefined
+    ? await sql`UPDATE pgv_vouchers SET recipient_name = ${String(name)}, updated_at = ${nowLocal(sql)}
+      WHERE lower(unit) = lower(${String(unit)}) AND serial = ${String(serial)} RETURNING *`
+    : await sql`UPDATE pgv_vouchers SET recipient_name = ${String(name)}, message = ${String(message)}, updated_at = ${nowLocal(sql)}
+      WHERE lower(unit) = lower(${String(unit)}) AND serial = ${String(serial)} RETURNING *`;
   return rows[0] || null;
 }
 
