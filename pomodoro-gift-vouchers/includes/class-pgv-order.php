@@ -248,9 +248,12 @@ class PGV_Order {
 	 * @param string $old   Régi név.
 	 * @param string $new   Új név.
 	 * @param string $actor Ki módosította (a jegyzetbe).
+	 * @param string|null $new_msg Új üdvözlő üzenet, vagy null, ha nem változik
+	 *                             (a tétel `_pgv_message` metája; több utalványos
+	 *                             tételnél sorszámra szóló `_pgv_message_by_serial`).
 	 * @return string|WP_Error 'no_order' | 'updated' | 'updated_per_serial'
 	 */
-	public static function sync_recipient( array $v, $old, $new, $actor = '' ) {
+	public static function sync_recipient( array $v, $old, $new, $actor = '', $new_msg = null ) {
 		if ( empty( $v['order_id'] ) || ! function_exists( 'wc_get_order' ) ) {
 			return 'no_order'; // importált / kézi utalvány: nincs mit szinkronizálni
 		}
@@ -272,37 +275,66 @@ class PGV_Order {
 				}
 			}
 
-			$mode  = 'updated';
-			$label = __( 'Megajándékozott', 'pomodoro-gift-vouchers' );
+			$mode    = 'updated';
+			$label   = __( 'Megajándékozott', 'pomodoro-gift-vouchers' );
+			$name_ch = (string) $old !== (string) $new;
+			$msg_ch  = null !== $new_msg;
 			if ( $item ) {
 				if ( self::vouchers_on_item( $v, $item ) > 1 ) {
 					$mode = 'updated_per_serial';
-					$map  = $item->get_meta( '_pgv_recipient_by_serial' );
-					$map  = is_array( $map ) ? $map : array();
-					$map[ (string) $v['serial'] ] = (string) $new;
-					$item->update_meta_data( '_pgv_recipient_by_serial', $map );
-					$item->update_meta_data( $label . ' (' . $v['serial'] . ')', (string) $new );
+					if ( $name_ch ) {
+						$map = $item->get_meta( '_pgv_recipient_by_serial' );
+						$map = is_array( $map ) ? $map : array();
+						$map[ (string) $v['serial'] ] = (string) $new;
+						$item->update_meta_data( '_pgv_recipient_by_serial', $map );
+						$item->update_meta_data( $label . ' (' . $v['serial'] . ')', (string) $new );
+					}
+					if ( $msg_ch ) {
+						$map = $item->get_meta( '_pgv_message_by_serial' );
+						$map = is_array( $map ) ? $map : array();
+						$map[ (string) $v['serial'] ] = (string) $new_msg;
+						$item->update_meta_data( '_pgv_message_by_serial', $map );
+					}
 				} else {
-					$item->update_meta_data( '_pgv_recipient', (string) $new );
-					if ( '' === (string) $new ) {
-						$item->delete_meta_data( $label );
-					} else {
-						$item->update_meta_data( $label, (string) $new );
+					if ( $name_ch ) {
+						$item->update_meta_data( '_pgv_recipient', (string) $new );
+						if ( '' === (string) $new ) {
+							$item->delete_meta_data( $label );
+						} else {
+							$item->update_meta_data( $label, (string) $new );
+						}
+					}
+					if ( $msg_ch ) {
+						$item->update_meta_data( '_pgv_message', (string) $new_msg );
 					}
 				}
 				$item->save();
 			}
 
-			$order->add_order_note(
-				sprintf(
-					/* translators: 1: serial, 2: old name, 3: new name, 4: actor */
-					__( 'Megajándékozott neve módosítva (%1$s): „%2$s” → „%3$s”. Módosította: %4$s', 'pomodoro-gift-vouchers' ),
-					$v['serial'],
-					'' !== (string) $old ? $old : '—',
-					'' !== (string) $new ? $new : '—',
-					$actor ? $actor : PGV_Vouchers::actor()
-				)
-			);
+			$by = $actor ? $actor : PGV_Vouchers::actor();
+			if ( $name_ch ) {
+				$order->add_order_note(
+					sprintf(
+						/* translators: 1: serial, 2: old name, 3: new name, 4: actor */
+						__( 'Megajándékozott neve módosítva (%1$s): „%2$s” → „%3$s”. Módosította: %4$s', 'pomodoro-gift-vouchers' ),
+						$v['serial'],
+						'' !== (string) $old ? $old : '—',
+						'' !== (string) $new ? $new : '—',
+						$by
+					)
+				);
+			}
+			if ( $msg_ch ) {
+				$order->add_order_note(
+					sprintf(
+						/* translators: 1: serial, 2: new message, 3: actor */
+						__( 'Üdvözlő üzenet módosítva (%1$s). Új üzenet: „%2$s”. Módosította: %3$s', 'pomodoro-gift-vouchers' ),
+						$v['serial'],
+						'' !== (string) $new_msg ? $new_msg : '—',
+						$by
+					)
+				);
+			}
 			$order->save();
 		} catch ( \Throwable $e ) {
 			return new WP_Error( 'pgv_order_sync', sprintf( __( 'A WooCommerce-rendelés frissítése nem sikerült: %s', 'pomodoro-gift-vouchers' ), $e->getMessage() ) );

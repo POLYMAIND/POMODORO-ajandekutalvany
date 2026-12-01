@@ -21,6 +21,23 @@ function cleanName(s) {
     .slice(0, 120);
 }
 
+// Üdvözlő üzenet: több soros, vezérlőkarakter nélkül, legfeljebb 500 karakter
+// (a termékoldali mező korlátja). Egységes sorvég, a végekről levágva.
+// (A HTML-t a bolt tisztítja, megjelenítéskor mindenhol escape-elünk.)
+function cleanMessage(s) {
+  return normMessage(s)
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 500);
+}
+
+// Összehasonlításhoz: egységes sorvég, a végekről levágva (a bolt ugyanígy normalizál).
+function normMessage(s) {
+  return String(s == null ? '' : s).replace(/\r\n?/g, '\n').trim();
+}
+
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -52,7 +69,8 @@ function who(user) {
 }
 
 // Új művelet indítása: utalványonként egy függő művelet (az újabb felülírja a régit).
-async function startOp({ unit, serial, oldName, newName, user, mode }) {
+// oldMsg/newMsg csak akkor van, ha az üzenet is változik (különben undefined).
+async function startOp({ unit, serial, oldName, newName, oldMsg, newMsg, user, mode }) {
   const nonce = crypto.randomBytes(16).toString('hex');
   const op = {
     nonce, unit: String(unit).toLowerCase(), serial: String(serial),
@@ -60,6 +78,7 @@ async function startOp({ unit, serial, oldName, newName, user, mode }) {
     user: { id: user && user.id != null ? user.id : null, name: (user && (user.name || user.email)) || '', email: (user && user.email) || '' },
     state: 'pending', created_at: new Date().toISOString(),
   };
+  if (newMsg !== undefined) { op.old_msg = oldMsg || ''; op.new_msg = newMsg; }
   await setConfig(opKey(unit, serial), op);
   return op;
 }
@@ -74,9 +93,19 @@ async function finishOp(op, patch) {
   return next;
 }
 
+function short(s, n) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+}
+
+// A naplósor szövege. Ha a név nem változott, csak az üzenet, akkor a név-rész kimarad.
 function noteFor(oldName, newName, change) {
   const c = change || {};
-  const parts = ['„' + (oldName || '—') + '” → „' + (newName || '—') + '”'];
+  const parts = [];
+  if (String(oldName || '') !== String(newName || '') || c.msg_new === undefined) {
+    parts.push('„' + (oldName || '—') + '” → „' + (newName || '—') + '”');
+  }
+  if (c.msg_new !== undefined) parts.push('Üzenet módosítva: „' + (short(c.msg_new, 140) || '—') + '”');
   if (c.order === 'no_order') parts.push('WooCommerce: nincs rendelés');
   else if (c.order === 'updated' || c.order === 'updated_per_serial') parts.push('WooCommerce-rendelés frissítve');
   else if (c.order === 'local') parts.push('csak a vezérlőpulton (nincs bolti utalvány)');
@@ -104,14 +133,19 @@ async function applyIngestChanges(vouchers) {
     const pending = !!op;
     const newName = cleanName(change ? change.new : v.recipient_name);
 
+    const msgOk = !op || op.new_msg === undefined || normMessage(v.message) === op.new_msg;
     const matchesOp = pending && (
       (change && change.nonce && change.nonce === op.nonce) ||
-      (!change && newName && newName === op.new)
+      (!change && newName && newName === op.new && msgOk)
     );
     try {
       if (matchesOp) {
         const pdf = typeof v.pdf_base64 === 'string' && v.pdf_base64.length > 0;
         const c = Object.assign({}, change || {}, { pdf });
+        // A bolt `change`-e mondja meg, mi változott ténylegesen (a 2.3.0 előtti bővítmény
+        // az üzenetet nem írja át, és msg_new-t sem küld); `change` nélkül a műveletből.
+        if (change) { if (typeof change.msg_new === 'string') c.msg_new = change.msg_new; else delete c.msg_new; }
+        else if (op.new_msg !== undefined) c.msg_new = op.new_msg;
         await logVoucherAction({
           unit: v.unit, serial: v.serial, action: 'recipient_change', amount: v.amount,
           user: op.user, note: noteFor(op.old, op.new, c),
@@ -132,4 +166,4 @@ async function applyIngestChanges(vouchers) {
   return logged;
 }
 
-module.exports = { TICKET_TTL_SEC, cleanName, signTicket, startOp, getOp, finishOp, noteFor, who, applyIngestChanges };
+module.exports = { TICKET_TTL_SEC, cleanName, cleanMessage, normMessage, signTicket, startOp, getOp, finishOp, noteFor, who, applyIngestChanges };

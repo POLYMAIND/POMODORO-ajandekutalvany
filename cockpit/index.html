@@ -212,6 +212,8 @@ tbody tr.clickable{cursor:pointer}
 .listbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
 .listbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
 .listbar-right .fi{width:auto;padding:7px 10px}
+.listbar-right #purSearch{width:300px;max-width:100%}
+@media(max-width:700px){.listbar-right{margin-left:0;width:100%;flex-wrap:wrap}.listbar-right #purSearch{flex:1 1 100%;width:auto}}
 /* Adatlap műveletek */
 .pacts{display:flex;gap:8px;flex-wrap:wrap}
 .pbtn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface-2);
@@ -222,7 +224,7 @@ tbody tr.clickable{cursor:pointer}
 .presend[hidden]{display:none}
 .presend-row{display:flex;gap:8px}
 .presend-row .fi{flex:1}
-/* Megajándékozott módosítása */
+/* Szerkesztés (megajándékozott + üzenet) */
 .prename{display:flex;flex-direction:column;gap:8px;margin-top:10px}
 .prename[hidden]{display:none}
 .prename .t-sub{margin:0}
@@ -362,6 +364,7 @@ tbody tr.clickable{cursor:pointer}
           <p class="section-intro" style="margin:0">Minden egység vásárlása egy helyen. A lista magától frissül, ahogy új fizetés érkezik.</p>
           <div class="listbar-right">
             <span class="t-sub" id="purCount"></span>
+            <input id="purSearch" class="fi" type="search" placeholder="Keresés: név, sorszám, e-mail, telefon…" autocomplete="off">
             <select class="fi" id="purStatus" aria-label="Státusz szűrő">
               <option value="">Összes állapot</option>
               <option value="active">Aktív</option>
@@ -742,20 +745,32 @@ function purchaseRow(x){
     '<td class="tnum">'+(x.valid_until?fdate(x.valid_until):'—')+'</td>'+
     '<td>'+statusPill(x.status)+'</td></tr>';
 }
-let PURSTATUS='';
+let PURSTATUS='', PURQ=[];
 function renderPurchases(){
   const head='<thead><tr><th>Dátum</th><th>Egység</th><th>Sorszám</th><th>Vásárló</th><th>E-mail</th><th>Érték</th><th>Lejárat</th><th>Státusz</th></tr></thead>';
   const all=filt(DATA.vouchers).slice().sort((a,b)=>psort(b).localeCompare(psort(a)));
   // Az áttekintő „Legutóbbi vásárlások” doboza mindig a teljes listát mutatja.
   $('#dashTable').innerHTML=head+'<tbody>'+(all.length?all.slice(0,6).map(purchaseRow).join(''):'<tr><td colspan="8" class="t-sub" style="padding:18px">Még nincs adat.</td></tr>')+'</tbody>';
 
-  const v=PURSTATUS?all.filter(x=>x.status===PURSTATUS):all;
-  const empty=PURSTATUS?'Ebben az állapotban nincs utalvány a kiválasztott egységre/időszakra.':'Még nincs adat.';
+  let v=PURSTATUS?all.filter(x=>x.status===PURSTATUS):all;
+  if(PURQ.length) v=v.filter(x=>purMatch(x,PURQ));
+  const empty=PURQ.length?'Nincs találat erre a keresésre.':PURSTATUS?'Ebben az állapotban nincs utalvány a kiválasztott egységre/időszakra.':'Még nincs adat.';
   const rows=v.length?v.map(purchaseRow).join(''):'<tr><td colspan="8" class="t-sub" style="padding:22px">'+empty+'</td></tr>';
   $('#purchasesTable').innerHTML=head+'<tbody>'+rows+'</tbody>';
-  $('#purCount').textContent=v.length?(nf(v.length)+' tétel'+(PURSTATUS?(' · '+money(v.reduce((s,x)=>s+(+x.amount||0),0))):'')):'';
+  $('#purCount').textContent=v.length?(nf(v.length)+' tétel'+((PURSTATUS||PURQ.length)?(' · '+money(v.reduce((s,x)=>s+(+x.amount||0),0))):'')):'';
 }
 $('#purStatus').addEventListener('change',e=>{PURSTATUS=e.target.value;renderPurchases();});
+// Kereső a vásárlásokhoz: ékezet- és kisbetű-függetlenül, a szavakat külön-külön
+// keresi (így „krisztina szikszai” is megtalálja), bármelyik mezőben.
+const fold=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+function purMatch(x,words){
+  const hay=fold([x.serial,x.buyer_name,x.giver_name,x.recipient_name,x.buyer_email,x.delivery_email,
+    x.buyer_phone,x.postcode,x.city,x.street,x.order_id,shortName(x.unit),
+    x.seq_no?((x.seq_year||'')+'/'+String(x.seq_no).padStart(6,'0')):''].join(' '));
+  const digits=hay.replace(/[\s-]/g,'');
+  return words.every(w=>hay.includes(w)||(/\d/.test(w)&&digits.includes(w.replace(/[\s+-]/g,''))));
+}
+$('#purSearch').addEventListener('input',e=>{PURQ=fold(e.target.value).split(/\s+/).filter(Boolean);renderPurchases();});
 function daysPill(d){
   if(d<0)return '<span class="pill p-expired">lejárt</span>';
   if(d<=14)return '<span class="pill p-expsoon">'+d+' nap</span>';
@@ -1500,12 +1515,12 @@ function openProfile(unit,serial){
       '<div class="prow"><span class="pk">Státusz</span><span class="pv">'+statusPill(v.status)+'</span></div>'+
       '<div class="prow"><span class="pk">Érvényes</span><span class="pv" id="pValid">'+esc(fdate(v.valid_until)+(d!=null&&v.status==='active'?(d<0?' (lejárt)':' ('+d+' nap)'):''))+'</span></div>'+
       '<div class="prow"><span class="pk">Megajándékozott</span><span class="pv" id="pRecName">'+esc(v.recipient_name||'—')+'</span></div>'+
-      prow('Üzenet',v.message)+
+      '<div class="prow"'+(v.message?'':' hidden')+' id="pMsgRow"><span class="pk">Üzenet</span><span class="pv" id="pMsg" style="white-space:pre-line">'+esc(v.message||'')+'</span></div>'+
       '<div class="psec">Műveletek</div>'+
       '<div class="pacts">'+
         '<a class="pbtn" href="/api/pdf?unit='+encodeURIComponent(v.unit)+'&serial='+encodeURIComponent(v.serial)+'" target="_blank" rel="noopener">Utalvány PDF</a>'+
         '<button class="pbtn" id="pResend">E-mail újraküldése</button>'+
-        '<button class="pbtn" id="pRename">Megajándékozott módosítása</button>'+
+        '<button class="pbtn" id="pRename">Szerkesztés</button>'+
         (v.status==='active'||v.status==='expired'?'<button class="pbtn" id="pExtend">Érvényesség meghosszabbítása</button>':'')+
         (CFG.role==='superadmin'?'<button class="pbtn danger" id="pDel">Utalvány törlése</button>':'')+
       '</div>'+
@@ -1529,12 +1544,12 @@ function openProfile(unit,serial){
       '</div>'+
       '<p class="res-msg" id="pResendMsg"></p>'+
       '<div class="prename" id="pRenameBox" hidden>'+
-        '<label class="fl" for="pRenameName" style="margin:0">A megajándékozott új neve</label>'+
-        '<div class="presend-row">'+
-          '<input class="fi" id="pRenameName" maxlength="120" autocomplete="off" value="'+esc(v.recipient_name||'')+'">'+
-          '<button class="btn" id="pRenameGo">Mentés</button>'+
-        '</div>'+
-        '<p class="t-sub">A név a WooCommerce-rendelésben is azonnal átíródik, és új PDF készül. A mentéshez a bolt egy kis ablakban nyílik meg, majd magától bezárul. A módosítás naplózva lesz.</p>'+
+        '<label class="fl" for="pRenameName" style="margin:0">Megajándékozott neve</label>'+
+        '<input class="fi" id="pRenameName" maxlength="120" autocomplete="off" value="'+esc(v.recipient_name||'')+'">'+
+        '<label class="fl" for="pRenameMsg2" style="margin:4px 0 0">Üzenet <span class="t-sub" id="pRenameMsgCount"></span></label>'+
+        '<textarea class="fi" id="pRenameMsg2" maxlength="500" rows="5" style="resize:vertical;font:inherit;line-height:1.45">'+esc(v.message||'')+'</textarea>'+
+        '<div class="presend-row"><button class="btn" id="pRenameGo">Mentés</button><button class="btn ghost" id="pRenameCancel">Mégse</button></div>'+
+        '<p class="t-sub">A változás a WooCommerce-rendelésben is azonnal átíródik, és új PDF készül. A mentéshez a bolt egy kis ablakban nyílik meg, majd magától bezárul. A módosítás naplózva lesz.</p>'+
       '</div>'+
       '<p class="res-msg" id="pRenameMsg"></p>'+
       '<div class="prename" id="pRenameResend" hidden>'+
@@ -1627,7 +1642,7 @@ function openProfile(unit,serial){
 function recipientLogHtml(v){
   const rows=(DATA.log||[]).filter(x=>x.action==='recipient_change'&&String(x.unit)===String(v.unit)&&String(x.serial)===String(v.serial));
   if(!rows.length)return '';
-  return '<div class="psec">Névmódosítások</div><div class="plog">'+rows.map(x=>
+  return '<div class="psec">Szerkesztések</div><div class="plog">'+rows.map(x=>
     '<div class="pl"><div class="pl-note">'+esc(x.note||'')+'</div>'+
     '<div class="t-sub">'+esc(x.created_at?fdt(x.created_at):'')+(x.user_name?' · '+esc(x.user_name):'')+'</div></div>').join('')+'</div>';
 }
@@ -1641,23 +1656,31 @@ function validityLogHtml(v){
 }
 function fdt(s){const t=String(s||'');return t.length>10?fdate(t.slice(0,10))+' '+t.slice(11,16):fdate(t);}
 
-// „Megajándékozott módosítása”: a vezérlőpult aláírt jegyet ad, a bolt egy kis
+// „Szerkesztés” (megajándékozott neve + üzenet): a vezérlőpult aláírt jegyet ad, a bolt egy kis
 // ablakban azonnal átírja a WooCommerce-rendelést és az utalványt, újragenerálja a
 // PDF-et és felküldi ide. Mi addig kérdezzük az állapotot, amíg a felküldés meg nem
 // érkezik — így itt csak az jelenik meg, amit a bolt ténylegesen elmentett.
 let RENAME_STOP=null;
 function bindRename(v){
   const btn=$('#pRename'), box=$('#pRenameBox'), msg=$('#pRenameMsg'), go=$('#pRenameGo'), inp=$('#pRenameName');
+  const ta=$('#pRenameMsg2'), cnt=$('#pRenameMsgCount'), cancel=$('#pRenameCancel');
   const rbox=$('#pRenameResend');
   if(!btn)return;
   if(RENAME_STOP){RENAME_STOP();RENAME_STOP=null;}
-  btn.onclick=()=>{box.hidden=!box.hidden; msg.textContent=''; if(!box.hidden){inp.focus();inp.select();}};
+  const normMsg=s=>String(s||'').replace(/\r\n?/g,'\n').trim();
+  const count=()=>{ if(cnt) cnt.textContent='('+ta.value.length+'/500)'; };
+  const fill=()=>{ inp.value=v.recipient_name||''; ta.value=v.message||''; count(); };
+  btn.onclick=()=>{box.hidden=!box.hidden; msg.textContent=''; if(!box.hidden){fill();inp.focus();inp.select();}};
+  if(cancel) cancel.onclick=()=>{box.hidden=true; msg.textContent='';};
+  if(ta) ta.oninput=count;
   inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();go.click();}};
   const say=(cls,t)=>{msg.className='res-msg'+(cls?' '+cls:''); msg.textContent=t;};
-  const reset=()=>{go.disabled=false; go.textContent='Mentés'; inp.disabled=false;};
-  const finish=(j,old,name)=>{
+  const reset=()=>{go.disabled=false; go.textContent='Mentés'; inp.disabled=false; ta.disabled=false;};
+  const finish=(j,old,name,newMsg)=>{
     if(RENAME_STOP){RENAME_STOP();RENAME_STOP=null;}
-    const parts=['Mentve: „'+(old||'—')+'” → „'+name+'”'];
+    const parts=[];
+    if(name!==old) parts.push('Mentve: „'+(old||'—')+'” → „'+name+'”');
+    if(newMsg!==undefined) parts.push(name!==old?'üzenet módosítva':'Mentve: üzenet módosítva');
     if(j.order==='updated'||j.order==='updated_per_serial') parts.push('WooCommerce-rendelés frissítve');
     else if(j.order==='no_order') parts.push('nincs hozzá WooCommerce-rendelés');
     else if(j.mode==='local') parts.push('csak a vezérlőpulton létezik, nincs bolti rendelés');
@@ -1665,6 +1688,12 @@ function bindRename(v){
     say('ok',parts.join(' · ')+' — naplózva.');
     const cell=$('#pRecName'); if(cell) cell.textContent=name;
     v.recipient_name=name;
+    if(newMsg!==undefined){
+      v.message=newMsg;
+      const mc=$('#pMsg'), mr=$('#pMsgRow');
+      if(mc) mc.textContent=newMsg;
+      if(mr) mr.hidden=!newMsg;
+    }
     box.hidden=true; reset();
     if(rbox){ rbox.hidden=false; }
     refresh(true);
@@ -1672,9 +1701,11 @@ function bindRename(v){
   go.onclick=async()=>{
     const name=inp.value.replace(/\s+/g,' ').trim();
     const old=v.recipient_name||'';
-    if(!name){say('err','Add meg az új nevet.');return;}
-    if(name===old){say('err','Ez a név már így szerepel.');return;}
-    go.disabled=true; inp.disabled=true; go.textContent='Mentés…'; say('','');
+    // Az üzenetet csak akkor küldjük, ha tényleg átírták.
+    const newMsg=normMsg(ta.value)!==normMsg(v.message)?normMsg(ta.value):undefined;
+    if(!name){say('err','Add meg a megajándékozott nevét.');return;}
+    if(name===old&&newMsg===undefined){say('err','Nem változott semmi.');return;}
+    go.disabled=true; inp.disabled=true; ta.disabled=true; go.textContent='Mentés…'; say('','');
     if(rbox) rbox.hidden=true;
     // Az ablakot még a kattintásban nyitjuk meg, különben a böngésző letiltja.
     let w=null;
@@ -1683,12 +1714,12 @@ function bindRename(v){
     let j={};
     try{
       const r=await fetch('/api/recipient',{method:'POST',headers:{'content-type':'application/json'},
-        body:JSON.stringify({unit:v.unit,serial:v.serial,name})});
+        body:JSON.stringify(newMsg===undefined?{unit:v.unit,serial:v.serial,name}:{unit:v.unit,serial:v.serial,name,message:newMsg})});
       j=await r.json().catch(()=>({}));
       if(!r.ok||!j.ok){ if(w)try{w.close();}catch(e){} say('err',j.error||'A módosítás nem sikerült.'); reset(); return; }
     }catch(e){ if(w)try{w.close();}catch(e2){} say('err','Hálózati hiba.'); reset(); return; }
 
-    if(j.mode==='local'){ if(w)try{w.close();}catch(e){} finish(j,old,name); return; }
+    if(j.mode==='local'){ if(w)try{w.close();}catch(e){} finish(j,old,name,newMsg); return; }
 
     if(w&&!w.closed){ w.location.href=j.applyUrl; say('','A bolt ablakában folyik a mentés…'); }
     else{
@@ -1703,6 +1734,15 @@ function bindRename(v){
     const onMsg=e=>{
       if(e.origin!==j.shopOrigin||!e.data||e.data.type!=='pgv-recipient'||e.data.nonce!==j.nonce)return;
       if(!e.data.ok){ stop(); say('err','A bolt nem mentette: '+(e.data.error||'ismeretlen hiba')); reset(); return; }
+      // A 2.3.0 előtti bővítmény az üzenetet nem ismeri — ezt a visszaszólásból látjuk.
+      if(newMsg!==undefined&&!e.data.message){
+        stop(); reset();
+        say('err',name!==old
+          ?'A név mentve, de az üzenetet ez a bolt még nem tudja átírni — frissítsd a bolti bővítményt (legalább 2.3.0), és mentsd újra az üzenetet.'
+          :'Az üzenetet ez a bolt még nem tudja átírni — frissítsd a bolti bővítményt (legalább 2.3.0), és próbáld újra.');
+        if(name!==old) setTimeout(()=>refresh(true),2500);
+        return;
+      }
       if(e.data.pushed===false){ say('','A bolt elmentette, de a kasszára küldés elakadt — a bolt hamarosan újrapróbálja, addig várunk…'); }
       poll();
     };
@@ -1716,12 +1756,12 @@ function bindRename(v){
         const r=await fetch('/api/recipient?unit='+encodeURIComponent(v.unit)+'&serial='+encodeURIComponent(v.serial)+'&nonce='+encodeURIComponent(j.nonce),{cache:'no-store'});
         const st=await r.json().catch(()=>({}));
         if(stopped)return;
-        if(r.ok&&st.state==='done'){ stop(); finish(st,old,name); return; }
+        if(r.ok&&st.state==='done'){ stop(); finish(st,old,name,newMsg); return; }
         if(r.status===404){ stop(); say('err','A módosítást közben egy újabb váltotta fel.'); reset(); return; }
       }catch(e){}
       if(Date.now()-started>3*60*1000){
         stop(); reset();
-        say('err','Nem jött visszajelzés a bolttól. Ha a bolt ablakában hibaüzenet látszik, az a teendő; ha az ablak nem nyílt meg, próbáld újra. (A bolti bővítmény legalább 2.1.0 legyen.)');
+        say('err','Nem jött visszajelzés a bolttól. Ha a bolt ablakában hibaüzenet látszik, az a teendő; ha az ablak nem nyílt meg, próbáld újra. (A bolti bővítmény legalább 2.1.0, az üzenet módosításához 2.3.0 legyen.)');
         return;
       }
       timer=setTimeout(poll,1500);

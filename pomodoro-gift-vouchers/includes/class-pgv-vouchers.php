@@ -427,58 +427,82 @@ class PGV_Vouchers {
 	}
 
 	/**
-	 * A megajándékozott nevének módosítása (a kasszás vezérlőpult adatlapjáról).
+	 * A megajándékozott nevének és/vagy az üdvözlő üzenetnek a módosítása (a
+	 * kasszás vezérlőpult adatlapjáról, „Szerkesztés”).
 	 *
 	 * Sorrend: WooCommerce-rendelés → utalvány-tábla → audit → felküldés a
 	 * vezérlőpultra az újragenerált PDF-fel. A rendelés írása az első, így ha az
 	 * nem sikerül, nem változik semmi.
 	 *
-	 * @param int    $id    Utalvány-azonosító.
-	 * @param string $new   Új név.
-	 * @param string $actor Ki kezdeményezte (pl. „kassza: Kiss Anna <anna@…>”).
-	 * @param array  $ctx   A vezérlőpult felé visszaadott kontextus (nonce).
-	 * @return array|WP_Error {voucher, old, order, unchanged}
+	 * @param int         $id      Utalvány-azonosító.
+	 * @param string      $new     Új név.
+	 * @param string      $actor   Ki kezdeményezte (pl. „kassza: Kiss Anna (anna@…)”).
+	 * @param array       $ctx     A vezérlőpult felé visszaadott kontextus (nonce).
+	 * @param string|null $new_msg Új üzenet, vagy null, ha az üzenet nem változik.
+	 * @return array|WP_Error {voucher, old, order, unchanged, name_changed, msg_changed}
 	 */
-	public static function change_recipient( $id, $new, $actor, array $ctx = array() ) {
+	public static function change_recipient( $id, $new, $actor, array $ctx = array(), $new_msg = null ) {
 		global $wpdb;
 		$v = self::get( $id );
 		if ( ! $v ) {
 			return new WP_Error( 'pgv_notfound', __( 'Nincs ilyen utalvány.', 'pomodoro-gift-vouchers' ) );
 		}
-		$old = (string) $v['recipient_name'];
-		$new = (string) $new;
-		if ( $old === $new ) {
-			return array( 'voucher' => $v, 'old' => $old, 'order' => 'unchanged', 'unchanged' => true );
+		$old     = (string) $v['recipient_name'];
+		$new     = (string) $new;
+		$old_msg = (string) $v['message'];
+		$name_ch = $old !== $new;
+		$msg_ch  = null !== $new_msg && trim( str_replace( "\r\n", "\n", $old_msg ) ) !== (string) $new_msg;
+		if ( ! $name_ch && ! $msg_ch ) {
+			return array( 'voucher' => $v, 'old' => $old, 'order' => 'unchanged', 'unchanged' => true, 'name_changed' => false, 'msg_changed' => false );
 		}
 
-		$sync = PGV_Order::sync_recipient( $v, $old, $new, $actor );
+		$sync = PGV_Order::sync_recipient( $v, $old, $new, $actor, $msg_ch ? (string) $new_msg : null );
 		if ( is_wp_error( $sync ) ) {
 			return $sync;
 		}
 
+		$data = array( 'recipient_name' => $new, 'updated_at' => current_time( 'mysql' ) );
+		if ( $msg_ch ) {
+			$data['message'] = (string) $new_msg;
+		}
 		$wpdb->update(
 			PGV_Install::table( 'vouchers' ),
-			array( 'recipient_name' => $new, 'updated_at' => current_time( 'mysql' ) ),
+			$data,
 			array( 'id' => (int) $id ),
-			array( '%s', '%s' ),
+			array_fill( 0, count( $data ), '%s' ),
 			array( '%d' )
 		);
-		self::audit_recipient( $id, $v['status'], $old, $new, $actor, 'cockpit', $sync );
+		if ( $name_ch ) {
+			self::audit_recipient( $id, $v['status'], $old, $new, $actor, 'cockpit', $sync );
+		}
+		if ( $msg_ch ) {
+			self::audit( $id, 'message_changed', $v['status'], $v['status'], $actor, array(
+				'from'  => $old_msg,
+				'to'    => (string) $new_msg,
+				'via'   => 'cockpit',
+				'order' => $sync,
+			) );
+		}
 
 		// A felküldés (pgv_voucher_saved → PGV_Push::on_saved) újragenerálja a PDF-et
-		// az új névvel, és a vezérlőpult a változást is megkapja a naplóhoz.
-		PGV_Push::set_change( $v['serial'], array_merge( $ctx, array(
+		// az új adatokkal, és a vezérlőpult a változást is megkapja a naplóhoz.
+		$change = array(
 			'type'  => 'recipient',
 			'old'   => $old,
 			'new'   => $new,
 			'by'    => $actor,
 			'via'   => 'cockpit',
 			'order' => $sync,
-		) ) );
+		);
+		if ( $msg_ch ) {
+			$change['msg_old'] = $old_msg;
+			$change['msg_new'] = (string) $new_msg;
+		}
+		PGV_Push::set_change( $v['serial'], array_merge( $ctx, $change ) );
 		do_action( 'pgv_voucher_saved', $id );
 		PGV_Push::set_change( null );
 
-		return array( 'voucher' => self::get( $id ), 'old' => $old, 'order' => $sync, 'unchanged' => false );
+		return array( 'voucher' => self::get( $id ), 'old' => $old, 'order' => $sync, 'unchanged' => false, 'name_changed' => $name_ch, 'msg_changed' => $msg_ch );
 	}
 
 	/**
