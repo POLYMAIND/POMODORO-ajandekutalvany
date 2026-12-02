@@ -4,6 +4,9 @@ A POLYMAIND vezérlőpultja kiadáskor innen olvassa ki, mi változott: a verzi�
 `## x.y.z` szakasz kerül a WordPress frissítési ablakába. Új verziónál a `Version:` fejléccel
 és a `PGV_VERSION` konstanssal együtt ide is írj egy szakaszt.
 
+## 2.3.3
+- Átépített / átköltöztetett webshopnál is megtalálja az utalvány képét a PDF-hez: ha a kép-azonosító már nem él (vagy másik képre mutat), a kép neve alapján keresi; ha a fájl nincs a megszokott helyén, a méretezett változatot, végül a kép webcímét használja; a WebP/AVIF képet is be tudja olvasni. Ha így sem talál képet, hibát jelez a vezérlőpultnak, hogy ne csendben készüljön kép nélküli utalvány.
+
 ## 2.3.2
 - Átépített / átköltöztetett webshopnál az utalványon tárolt rendelésszám egy másik vásárló rendelésére mutathat. A bővítmény most ellenőrzi, hogy a rendelés tényleg az utalványé-e (a tétel abban a rendelésben van, ill. a vevő e-mail-címe egyezik), és ha nem, nem ír bele (név, üzenet, jegyzet), és nem küld fel onnan adatot (név, telefon, cím) a kasszára.
 

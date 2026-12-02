@@ -55,6 +55,25 @@ class PGV_Images {
 	}
 
 	/**
+	 * Kép keresése a neve alapján (ha a kép-azonosító már nem él, pl. átépített
+	 * webshopban). Előbb az adott egységben, aztán bárhol; az aktív az első.
+	 */
+	public static function find_by_title( $title, $unit_slug = '' ) {
+		global $wpdb;
+		$title = trim( (string) $title );
+		if ( '' === $title ) {
+			return null;
+		}
+		$table = PGV_Install::table( 'images' );
+		$unit  = '' !== $unit_slug ? sanitize_key( $unit_slug ) : PGV_Settings::unit_slug();
+		$row   = $wpdb->get_row(
+			$wpdb->prepare( "SELECT * FROM {$table} WHERE title = %s ORDER BY (unit_slug = %s) DESC, active DESC, id DESC LIMIT 1", $title, $unit ), // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
 	 * Kép hozzáadása a készlethez.
 	 */
 	public static function add( $attachment_id, $title = '', $unit_slug = null ) {

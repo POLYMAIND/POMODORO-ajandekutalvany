@@ -207,6 +207,24 @@ class PGV_PDF {
 	 * Kép betöltése JPEG XObjectként. Ha $target_ar > 0, a képet középre vágjuk erre a
 	 * képarányra (cover-crop), hogy padding nélkül, teljesen kitöltsön egy dobozt.
 	 */
+	private static function decode_via_wp_editor( $path ) {
+		if ( ! function_exists( 'wp_get_image_editor' ) ) {
+			return null;
+		}
+		$ed = wp_get_image_editor( $path );
+		if ( is_wp_error( $ed ) ) {
+			return null;
+		}
+		$tmp = trailingslashit( get_temp_dir() ) . 'pgv_conv_' . md5( $path ) . '.jpg';
+		$out = $ed->save( $tmp, 'image/jpeg' );
+		if ( is_wp_error( $out ) || empty( $out['path'] ) ) {
+			return null;
+		}
+		$raw = @file_get_contents( $out['path'] ); // phpcs:ignore
+		@unlink( $out['path'] ); // phpcs:ignore
+		return $raw ? @imagecreatefromstring( $raw ) : null; // phpcs:ignore
+	}
+
 	private function add_image_from_file( $path, $target_ar = 0 ) {
 		$raw = @file_get_contents( $path ); // phpcs:ignore
 		if ( false === $raw ) {
@@ -214,7 +232,12 @@ class PGV_PDF {
 		}
 		$im = @imagecreatefromstring( $raw ); // phpcs:ignore
 		if ( ! $im ) {
-			return '';
+			// Pl. WebP/AVIF, amit a GD nem ismer — a WordPress képszerkesztője (Imagick)
+			// JPEG-be alakítja, és azt olvassuk be.
+			$im = self::decode_via_wp_editor( $path );
+			if ( ! $im ) {
+				return '';
+			}
 		}
 		$sw = imagesx( $im );
 		$sh = imagesy( $im );
