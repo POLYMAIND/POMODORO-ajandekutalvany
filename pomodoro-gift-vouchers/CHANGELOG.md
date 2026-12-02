@@ -4,6 +4,9 @@ A POLYMAIND vezérlőpultja kiadáskor innen olvassa ki, mi változott: a verzi�
 `## x.y.z` szakasz kerül a WordPress frissítési ablakába. Új verziónál a `Version:` fejléccel
 és a `PGV_VERSION` konstanssal együtt ide is írj egy szakaszt.
 
+## 2.3.2
+- Átépített / átköltöztetett webshopnál az utalványon tárolt rendelésszám egy másik vásárló rendelésére mutathat. A bővítmény most ellenőrzi, hogy a rendelés tényleg az utalványé-e (a tétel abban a rendelésben van, ill. a vevő e-mail-címe egyezik), és ha nem, nem ír bele (név, üzenet, jegyzet), és nem küld fel onnan adatot (név, telefon, cím) a kasszára.
+
 ## 2.3.1
 - Ha a kasszás felületről indított módosítást a bolt nem tudja hitelesíteni, a hibaüzenet megmondja, mi a gond: hiányzik a POLYMAIND-licenc vagy az ingest titok, vagy nem egyezik a kasszáéval — és hol kell beállítani.
 

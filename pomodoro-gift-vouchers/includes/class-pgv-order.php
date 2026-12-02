@@ -230,6 +230,45 @@ class PGV_Order {
 	}
 
 	/**
+	 * Az utalványhoz tartozó WooCommerce-rendelés — de csak akkor, ha biztosan az övé.
+	 *
+	 * Ha a webshopot újraépítették / átköltöztették, az utalvány-táblában tárolt
+	 * rendelés-azonosító egy MÁSIK vásárló rendelésére mutathat. Ilyenkor nem szabad
+	 * abba írni (név, jegyzet), sem onnan adatot (név, telefon, cím) felküldeni.
+	 * Elfogadjuk, ha a tárolt tétel-azonosító ebben a rendelésben van, vagy — tétel-
+	 * azonosító nélkül — a rendelésben van utalvány-tétel és a vevő e-mail-címe egyezik.
+	 *
+	 * @return WC_Order|null
+	 */
+	public static function voucher_order( array $v ) {
+		if ( empty( $v['order_id'] ) || ! function_exists( 'wc_get_order' ) ) {
+			return null;
+		}
+		$order = wc_get_order( (int) $v['order_id'] );
+		if ( ! $order ) {
+			return null;
+		}
+		if ( ! empty( $v['order_item_id'] ) ) {
+			// A WooCommerce get_item() egy másik rendelés tételét is visszaadhatja — ezt kizárjuk.
+			$item = $order->get_item( (int) $v['order_item_id'] );
+			return ( $item && (int) $item->get_order_id() === (int) $order->get_id() ) ? $order : null;
+		}
+		$has_voucher_item = false;
+		foreach ( $order->get_items() as $it ) {
+			if ( '' !== (string) $it->get_meta( '_pgv_image_id' ) ) {
+				$has_voucher_item = true;
+				break;
+			}
+		}
+		if ( ! $has_voucher_item ) {
+			return null;
+		}
+		$ve = strtolower( trim( (string) ( $v['buyer_email'] ?? '' ) ) );
+		$oe = strtolower( trim( (string) $order->get_billing_email() ) );
+		return ( '' === $ve || '' === $oe || $ve === $oe ) ? $order : null;
+	}
+
+	/**
 	 * A megajándékozott nevének átvezetése a WooCommerce-rendelésbe.
 	 *
 	 * A név a rendelés-tétel metájában is el van mentve (`_pgv_recipient` + a vevőnek
@@ -254,12 +293,9 @@ class PGV_Order {
 	 * @return string|WP_Error 'no_order' | 'updated' | 'updated_per_serial'
 	 */
 	public static function sync_recipient( array $v, $old, $new, $actor = '', $new_msg = null ) {
-		if ( empty( $v['order_id'] ) || ! function_exists( 'wc_get_order' ) ) {
-			return 'no_order'; // importált / kézi utalvány: nincs mit szinkronizálni
-		}
-		$order = wc_get_order( (int) $v['order_id'] );
+		$order = self::voucher_order( $v );
 		if ( ! $order ) {
-			return 'no_order';
+			return 'no_order'; // importált / kézi utalvány, vagy a rendelés nem ehhez az utalványhoz tartozik
 		}
 
 		try {
@@ -352,12 +388,9 @@ class PGV_Order {
 	 * @return string|WP_Error 'no_order' | 'noted'
 	 */
 	public static function note_validity( array $v, $old, $new, $reason = '', $actor = '' ) {
-		if ( empty( $v['order_id'] ) || ! function_exists( 'wc_get_order' ) ) {
-			return 'no_order';
-		}
-		$order = wc_get_order( (int) $v['order_id'] );
+		$order = self::voucher_order( $v );
 		if ( ! $order ) {
-			return 'no_order';
+			return 'no_order'; // importált / kézi utalvány, vagy a rendelés nem ehhez az utalványhoz tartozik
 		}
 		try {
 			$order->add_order_note(

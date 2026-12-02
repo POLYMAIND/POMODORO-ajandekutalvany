@@ -245,7 +245,8 @@ class PGV_Push {
 		}
 
 		if ( ! empty( $v['order_id'] ) && function_exists( 'wc_get_order' ) ) {
-			$order = wc_get_order( (int) $v['order_id'] );
+			// Csak a biztosan ehhez az utalványhoz tartozó rendelésből (lásd voucher_order).
+			$order = PGV_Order::voucher_order( $v );
 			if ( $order ) {
 				$data['order_ref']        = (string) $order->get_order_number();
 				$data['transaction_id']   = (string) $order->get_transaction_id();
