@@ -4,6 +4,9 @@ A POLYMAIND vezérlőpultja kiadáskor innen olvassa ki, mi változott: a verzi�
 `## x.y.z` szakasz kerül a WordPress frissítési ablakába. Új verziónál a `Version:` fejléccel
 és a `PGV_VERSION` konstanssal együtt ide is írj egy szakaszt.
 
+## 2.3.1
+- Ha a kasszás felületről indított módosítást a bolt nem tudja hitelesíteni, a hibaüzenet megmondja, mi a gond: hiányzik a POLYMAIND-licenc vagy az ingest titok, vagy nem egyezik a kasszáéval — és hol kell beállítani.
+
 ## 2.3.0
 - A kasszás felület adatlapján a „Szerkesztés” a megajándékozott neve mellett az üdvözlő üzenetet is átírja: az utalványon, a WooCommerce-rendelésben (tétel-adat + rendelés-jegyzet) és az újragenerált PDF-en is, a módosítás az utalvány naplójába kerül.
 

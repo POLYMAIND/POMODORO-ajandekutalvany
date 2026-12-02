@@ -291,6 +291,27 @@ class PGV_REST {
 		return function_exists( 'mb_substr' ) ? mb_substr( $s, 0, 120 ) : substr( $s, 0, 120 );
 	}
 
+	/**
+	 * Miért nem fogadtuk el az aláírást? Csak azt mondjuk meg, MELYIK kulcs hiányzik
+	 * vagy nem egyezik (a kulcsot magát soha) — enélkül a kasszás nem tudja, mit javítson.
+	 */
+	private static function why_bad_signature( $secret, $sig_secret, $sig_licence ) {
+		$licence = class_exists( 'PGV_Fleet' ) ? (string) PGV_Fleet::state()['licence'] : '';
+		$has_s   = '' !== $secret;
+		$has_l   = '' !== $licence;
+		$where   = __( 'A bolt WP-adminjában: Ajándékutalvány → Licenc (POLYMAIND-licenc), ill. Ajándékutalvány → Beállítások → Ingest titok.', 'pomodoro-gift-vouchers' );
+		if ( ! $has_s && ! $has_l ) {
+			$msg = __( 'Ebben a boltban nincs megadva sem a POLYMAIND-licenc, sem az ingest titok, ezért a bolt nem tudja ellenőrizni a kasszás kérést.', 'pomodoro-gift-vouchers' );
+		} elseif ( '' === $sig_secret && ! $has_l ) {
+			$msg = __( 'A kasszás felület licenccel írta alá a kérést, de ebben a boltban nincs megadva a POLYMAIND-licenc. Add meg ugyanazt a licencet, mint a többi boltban.', 'pomodoro-gift-vouchers' );
+		} elseif ( '' === $sig_licence && ! $has_s ) {
+			$msg = __( 'A kasszás felület az ingest titokkal írta alá a kérést, de ebben a boltban nincs megadva az ingest titok. Add meg ugyanazt a titkot, mint a többi boltban.', 'pomodoro-gift-vouchers' );
+		} else {
+			$msg = __( 'A bolt licence / ingest titka nem egyezik a kasszás felületével. Ellenőrizd, hogy ebben a boltban is ugyanaz a licenc, ill. titok van-e megadva, mint a többiben.', 'pomodoro-gift-vouchers' );
+		}
+		return new WP_Error( 'pgv_bad_signature', $msg . ' ' . $where );
+	}
+
 	/** Üzenet tisztítása: több soros, vezérlőkarakter nélkül, legfeljebb 500 karakter (mint a termékoldalon). */
 	private static function clean_message( $s ) {
 		$s = sanitize_textarea_field( $s );
@@ -326,7 +347,7 @@ class PGV_REST {
 			}
 		}
 		if ( ! $ok ) {
-			return $bad;
+			return self::why_bad_signature( $secret, $sig_secret, $sig_licence );
 		}
 
 		$raw = base64_decode( strtr( $p, '-_', '+/' ) . str_repeat( '=', ( 4 - strlen( $p ) % 4 ) % 4 ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
