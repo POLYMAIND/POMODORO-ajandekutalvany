@@ -116,8 +116,14 @@ class PGV_PDF {
 		$rec_name = self::strip_unsupported( $voucher['recipient_name'] ?? '' );
 		$msg_text = self::strip_unsupported( $voucher['message'] ?? '' );
 		if ( '' !== $rec_name ) {
-			$pdf->text_rich( $x, $cursor, 'Kedves ' . $rec_name . '!', 12, false, 0.2, 0.2, 0.2 );
-			$cursor -= 7 * self::MM;
+			// Hosszú (pl. több személyes) névnél a sor a jobb margónál tördelődik,
+			// különben kilógna a lapról.
+			$greet = self::wrap_width( 'Kedves ' . $rec_name . '!', $right - $x, 12 );
+			foreach ( array_slice( $greet, 0, 3 ) as $line ) {
+				$pdf->text_rich( $x, $cursor, $line, 12, false, 0.2, 0.2, 0.2 );
+				$cursor -= 6 * self::MM;
+			}
+			$cursor -= 1 * self::MM;
 		}
 
 		// Üzenet (tördelve a keskenyebb oszlopra).
@@ -135,7 +141,7 @@ class PGV_PDF {
 			$pdf->text( $x, 15 * self::MM, 'Érvényes: ' . $voucher['valid_until'], 9, false, 0.45, 0.45, 0.45 );
 		}
 
-		unset( $qr_data, $right ); // QR nincs — a beváltás a sorszám alapján történik.
+		unset( $qr_data ); // QR nincs — a beváltás a sorszám alapján történik.
 
 		return $pdf->build();
 	}
@@ -789,6 +795,30 @@ class PGV_PDF {
 		$out = preg_replace( '/[ \t]{2,}/u', ' ', $out );
 		$out = preg_replace( '/[ \t]+([\r\n])/u', '$1', $out );
 		return trim( $out );
+	}
+
+	/**
+	 * Szó-tördelés a ténylegesen mért szélesség alapján (pontban, emojikkal együtt).
+	 *
+	 * @return string[]
+	 */
+	private static function wrap_width( $text, $max_w, $size, $bold = false ) {
+		$words = explode( ' ', preg_replace( '/\s+/u', ' ', trim( $text ) ) );
+		$lines = array();
+		$cur   = '';
+		foreach ( $words as $w ) {
+			$try = '' === $cur ? $w : $cur . ' ' . $w;
+			if ( '' !== $cur && self::rich_width( $try, $size, $bold ) > $max_w ) {
+				$lines[] = $cur;
+				$cur     = $w;
+			} else {
+				$cur = $try;
+			}
+		}
+		if ( '' !== $cur ) {
+			$lines[] = $cur;
+		}
+		return $lines;
 	}
 
 	/**
